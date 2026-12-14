@@ -98,9 +98,10 @@ issued.
   bridge signs in with it to read the lights' keys (see [Device keys](#device-keys)).
 - A host on the **same LAN segment** as the lights, running Docker or Podman with
   host networking, or Home Assistant OS or Supervised for the app. Discovery
-  listens for the lights' UDP broadcasts (ports 6666 and 6667) and probes the
-  local subnet, so it doesn't cross VLANs or routers. Lights on another subnet need
-  their IP set in `config.yaml`.
+  listens for the lights' UDP broadcasts (ports 6666 and 6667) and probes every
+  network the host has an interface on, including VLAN interfaces. It doesn't cross
+  routers: lights on a network the host isn't attached to need their IP set in
+  `config.yaml`.
 - Internet access only while signing in: on first start, when a light is added or
   re-paired, and to import DIY scenes.
 

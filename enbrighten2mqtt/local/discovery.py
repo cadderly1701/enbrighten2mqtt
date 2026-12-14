@@ -11,6 +11,11 @@ expecting tinytuya's own {id,key} schema and crash on ours. We call the
 lower-level scanner.devices() directly and pass a dummy tuyadevices list so it
 never touches that file.
 
+A v3.5 light answers the probe only if it is sent to an address the light takes
+for a broadcast. tinytuya sends it to each interface's subnet broadcast address,
+which a light with a different netmask ignores, so we also send it to
+255.255.255.255 from every interface.
+
 Results are kept per device with the time each was last seen, guarded by a
 lock so only one scan runs at a time and the bridge's per-device worker threads
 can share scans. Only recent sightings are returned: a device that has moved to
@@ -19,10 +24,13 @@ a new IP, or gone offline, must never be handed its old address again.
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import socket
 import threading
 import time
 
+import psutil
 import tinytuya
 import tinytuya.scanner as _scanner
 
@@ -31,6 +39,9 @@ log = logging.getLogger("enbrighten2mqtt.local")
 # Non-empty, schema-valid list so scanner.devices() skips loading ./devices.json
 # (an empty list is falsy and still triggers the file load that crashes on ours).
 _DUMMY_DEVICES = [{"id": "0" * 22, "key": "0" * 16, "name": "_"}]
+
+_PROBE_DELAY = 0.5      # let the scanner start listening for replies first
+_PROBE_INTERVAL = 6.0   # as often as the scanner sends its own probes
 
 _lock = threading.Lock()
 _seen: dict[str, dict] = {}     # dev_id -> {"ip", "version", "ts"}
@@ -43,12 +54,51 @@ def _as_version(v) -> float | None:
         return None
 
 
+def _interface_ips() -> list[str]:
+    """This host's IPv4 addresses on networks that can hold other devices."""
+    return [a.address for addrs in psutil.net_if_addrs().values() for a in addrs
+            if a.family == socket.AF_INET and a.address
+            and not a.address.startswith("127.")
+            and a.netmask != "255.255.255.255"]     # point-to-point, e.g. a VPN
+
+
+def _probe(stop: threading.Event) -> None:
+    """Send the v3.5 probe to 255.255.255.255 from every interface until told
+    to stop. The running scan hears the replies."""
+    ifaces: dict[str, dict] = {}
+    try:
+        ifaces = {ip: {"broadcast": "255.255.255.255"} for ip in _interface_ips()}
+        delay = _PROBE_DELAY
+        while ifaces and not stop.wait(delay):
+            _scanner.send_discovery_request(ifaces)
+            delay = _PROBE_INTERVAL
+    except Exception as e:  # noqa: BLE001 - the scanner's own probes still go out
+        log.debug("LAN probe error: %s", e)
+    finally:
+        for iface in ifaces.values():
+            if "socket" in iface:
+                iface["socket"].close()
+
+
+@contextlib.contextmanager
+def _probing():
+    stop = threading.Event()
+    t = threading.Thread(target=_probe, args=(stop,), daemon=True, name="lan-probe")
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        t.join(2)
+
+
 def _scan(want_ids, scantime: float) -> dict[str, dict]:
     try:
-        raw = _scanner.devices(
-            verbose=False, color=False, poll=False, forcescan=False, byID=True,
-            scantime=scantime, wantids=tuple(want_ids) if want_ids else None,
-            tuyadevices=_DUMMY_DEVICES) or {}
+        with _probing():
+            raw = _scanner.devices(
+                verbose=False, color=False, poll=False, forcescan=False, byID=True,
+                scantime=scantime, wantids=tuple(want_ids) if want_ids else None,
+                tuyadevices=_DUMMY_DEVICES) or {}
     except Exception as e:  # noqa: BLE001
         log.warning("LAN scan error: %s", e)
         return {}

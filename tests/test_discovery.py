@@ -1,4 +1,8 @@
-"""LAN discovery cache: no scanner, no network."""
+"""LAN discovery: no scanner, no network."""
+
+import socket
+import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -61,3 +65,58 @@ def test_full_scan_always_scans(monkeypatch):
     D.discover()
     D.discover()
     assert scans == [None, None]
+
+
+# -- probing every interface --------------------------------------------------
+
+def _addr(ip, netmask, family=socket.AF_INET):
+    return SimpleNamespace(family=family, address=ip, netmask=netmask)
+
+
+@pytest.fixture
+def interfaces(monkeypatch):
+    monkeypatch.setattr(D.psutil, "net_if_addrs", lambda: {
+        "lo": [_addr("127.0.0.1", "255.0.0.0")],
+        "eth0": [_addr("192.168.1.150", "255.255.252.0"),
+                 _addr("fe80::1", None, socket.AF_INET6)],
+        "eth0.30": [_addr("192.168.30.2", "255.255.255.0")],
+        "tailscale0": [_addr("100.113.0.1", "255.255.255.255")]})
+
+
+def test_interface_ips_skips_loopback_ipv6_and_vpn(interfaces):
+    assert D._interface_ips() == ["192.168.1.150", "192.168.30.2"]
+
+
+def test_scanner_can_list_interfaces():
+    # Without psutil, tinytuya probes only from the default route's interface.
+    assert D._scanner.PSULIBS
+
+
+def test_scan_probes_limited_broadcast_from_every_interface(interfaces, monkeypatch):
+    sent, closed, probed = {}, [], threading.Event()
+
+    def send(ifaces):
+        for ip, iface in ifaces.items():
+            sent[ip] = iface["broadcast"]
+            iface["socket"] = SimpleNamespace(close=lambda ip=ip: closed.append(ip))
+        probed.set()
+
+    def devices(**_kw):
+        assert probed.wait(2)       # sent while the scanner is listening
+        return {"a": {"ip": "192.168.30.9", "version": "3.5"}}
+    monkeypatch.setattr(D, "_PROBE_DELAY", 0)
+    monkeypatch.setattr(D._scanner, "send_discovery_request", send)
+    monkeypatch.setattr(D._scanner, "devices", devices)
+    assert D._scan(None, 1) == {"a": {"ip": "192.168.30.9", "version": 3.5}}
+    assert sent == {"192.168.1.150": "255.255.255.255",
+                    "192.168.30.2": "255.255.255.255"}
+    assert sorted(closed) == ["192.168.1.150", "192.168.30.2"]
+
+
+def test_failed_probe_does_not_fail_the_scan(monkeypatch):
+    def broken():
+        raise OSError("no interfaces")
+    monkeypatch.setattr(D.psutil, "net_if_addrs", broken)
+    monkeypatch.setattr(D._scanner, "devices",
+                        lambda **_kw: {"a": {"ip": "10.0.0.1", "version": "3.5"}})
+    assert D._scan(None, 1) == {"a": {"ip": "10.0.0.1", "version": 3.5}}
