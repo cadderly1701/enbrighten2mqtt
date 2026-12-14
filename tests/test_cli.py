@@ -81,3 +81,15 @@ def test_addon_oem_override_beats_image_env(monkeypatch, tmp_path):
     monkeypatch.setenv("DEVICES_FILE", "/data/devices.json")
     assert hassio.apply_addon_options()
     assert hassio.os.environ["OEM_CREDS"] == str(user)
+
+
+def test_addon_device_ips_option(monkeypatch, tmp_path):
+    opts = tmp_path / "options.json"
+    opts.write_text(json.dumps({"device_ips": ["ebaaaaaa=10.0.0.1", "", "ebbbbbbb=10.0.0.2"]}))
+    monkeypatch.setattr(hassio, "OPTIONS_PATH", str(opts))
+    monkeypatch.setattr(hassio, "_OEM_CANDIDATES", ())
+    monkeypatch.setattr(hassio, "_mqtt_from_supervisor", lambda: None)
+    for var in ("DEVICE_IPS", "DEVICES_FILE"):
+        monkeypatch.setenv(var, "")     # restored after the test
+    assert hassio.apply_addon_options()
+    assert hassio.os.environ["DEVICE_IPS"] == "ebaaaaaa=10.0.0.1,ebbbbbbb=10.0.0.2"

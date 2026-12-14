@@ -100,8 +100,8 @@ issued.
   host networking, or Home Assistant OS or Supervised for the app. Discovery
   listens for the lights' UDP broadcasts (ports 6666 and 6667) and probes every
   network the host has an interface on, including VLAN interfaces. It doesn't cross
-  routers: lights on a network the host isn't attached to need their IP set in
-  `config.yaml`.
+  routers: lights on a network the host isn't attached to need
+  [their IP set](#setting-a-lights-ip).
 - Internet access only while signing in: on first start, when a light is added or
   re-paired, and to import DIY scenes.
 
@@ -266,9 +266,30 @@ take priority. The Home Assistant app has the same settings as options.
 | `OEM_CREDS` | `enbrighten.oem_creds` | – | Path to the [app constants](#app-constants) |
 | `DEVICES_FILE` | `enbrighten.devices_file` | – | Path to the key cache |
 | `DISCOVERY_INTERVAL` | `discovery_interval` | `discovery_interval` | Seconds between LAN rescans (default `300`). `0` turns them off |
+| `DEVICE_IPS` | `device_ips` | `device_ips` | Fixed IPs for lights discovery can't find. See [Setting a light's IP](#setting-a-lights-ip) |
 | `LOG_LEVEL` | `log_level` | `log_level` | `INFO`, `DEBUG` and so on |
 
 To skip the cloud entirely, see [Without the cloud](#without-the-cloud).
+
+### Setting a light's IP
+
+Set a light's IP if discovery can't find it: it's on another subnet, or it sleeps
+through broadcasts but still answers directly. Give it a fixed address in your
+router first, because the bridge won't look for it anywhere else.
+
+Use the light's device ID, or its first 8 or more characters as shown in the logs:
+
+- **App option:** add an entry such as `eb1a2b3c=192.0.2.10` to `device_ips`.
+- **Environment variable:** `DEVICE_IPS=eb1a2b3c=192.0.2.10,eb4d5e6f=192.0.2.11`
+- **`config.yaml`:**
+
+  ```yaml
+  device_ips:
+    eb1a2b3c: 192.0.2.10
+  ```
+
+The bridge still signs in for the keys as usual. An entry it can't use is logged and
+skipped. Restart after a change.
 
 ### App constants
 
@@ -432,8 +453,8 @@ another, see [Adding support for a new device](docs/adding-devices.md).
 | `missing secrets/oem.json` from `login` in a container | The image is older than 0.2.1. Pull the latest, or add `--creds /app/secrets/oem.json` |
 | `found Tuya device … on the LAN; if it's a new light, …` | No password is stored, so new lights aren't added automatically. Run [`login`](#without-storing-your-password), then restart. Other brands' Tuya devices also show this once every 30 days |
 | Lights stop responding after re-pairing | Re-pairing changes the key. Run `enbrighten2mqtt login`, or set `DEVICES_REFRESH=always`, then restart |
-| No lights discovered | The bridge must be on the same broadcast domain and needs host networking. Across VLANs or subnets, set each light's IP in `config.yaml` |
-| A light with an IP set in `config.yaml` changed address | Pinned IPs are never replaced. The log warns when a rescan finds the light elsewhere. Update or remove its `ip` |
+| No lights discovered | The bridge needs host networking and an interface on the lights' network. Otherwise, [set each light's IP](#setting-a-lights-ip) |
+| A light with its IP set changed address | Pinned IPs are never replaced. The log warns when a rescan finds the light elsewhere. Update or remove its IP |
 | New DIY scene shows as `scene_13` or similar | With the account set, the bridge looks up its name over the next hour (see [Scenes](#scenes)). Without it, run `enbrighten2mqtt scenes import`, then restart |
 | Edited DIY scene is out of date | Run `enbrighten2mqtt scenes import`, or set `DEVICES_REFRESH=always`, then restart |
 | Light connects intermittently | These lights serve one LAN session at a time. Make sure nothing else, such as a second bridge, is connected directly |
