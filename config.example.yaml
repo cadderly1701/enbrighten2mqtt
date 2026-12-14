@@ -26,6 +26,12 @@ log_level: INFO                 # env: LOG_LEVEL
 # on the account. 0 turns them off.  (env: DISCOVERY_INTERVAL)
 discovery_interval: 300
 
+# Lights that discovery can't find, such as ones on another subnet: the device ID,
+# or its first 8 or more characters as shown in the logs, and the light's IP.
+# (env: DEVICE_IPS=ebxxxxxx=192.0.2.10,ebyyyyyy=192.0.2.11)
+# device_ips:
+#   ebxxxxxx: 192.0.2.10
+
 # Instead of (or in addition to) the account login above, you can pin devices
 # explicitly and skip the cloud entirely:
 # devices:

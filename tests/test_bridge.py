@@ -477,3 +477,14 @@ def test_last_address_survives_a_restart(tmp_path, monkeypatch):
     monkeypatch.setattr(B, "find_device_ip", lambda _id: (None, None))
     assert w._ensure_ip()
     assert w.ctrl.info.ip == "10.0.0.7"
+
+
+def test_pinned_ip_skips_discovery_and_is_kept(bridge, monkeypatch):
+    bridge.cfg.device_ips = {"ebaaaaaa": "10.0.30.5"}
+    monkeypatch.setattr(B.DeviceWorker, "start", lambda self: None)
+    monkeypatch.setattr(B, "find_device_ip", lambda _id: pytest.fail("scanned"))
+    # As for a light added while running, not only those known at startup.
+    bridge.add_device(DeviceConfig(dev_id="ebaaaaaa11", ip="", local_key="k"))
+    w = bridge.workers["ebaaaaaa11"]
+    assert w._ensure_ip()
+    assert (w.ctrl.info.ip, w.pinned_ip) == ("10.0.30.5", "10.0.30.5")

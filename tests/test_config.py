@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 
-from enbrighten2mqtt.config import Config, devices_from_json
+from enbrighten2mqtt.config import (Config, DeviceConfig, devices_from_json,
+                                    parse_device_ips, pin_device_ip)
 from enbrighten2mqtt.mqtt.bridge import bootstrap_devices
 
 
@@ -65,3 +66,40 @@ def test_discovery_interval(monkeypatch, tmp_path):
     assert Config.load(str(cfg_file)).discovery_interval == 120
     monkeypatch.setenv("DISCOVERY_INTERVAL", "0")
     assert Config.load(str(cfg_file)).discovery_interval == 0
+
+
+def test_device_ips_from_env_or_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("DEVICE_IPS", raising=False)
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text("mqtt: {}\n")
+    assert Config.load(str(cfg_file)).device_ips == {}
+    cfg_file.write_text("device_ips:\n  ebaaaaaa: 10.0.0.1\n")
+    assert Config.load(str(cfg_file)).device_ips == {"ebaaaaaa": "10.0.0.1"}
+    cfg_file.write_text("device_ips:\n  - ebaaaaaa=10.0.0.1\n")
+    assert Config.load(str(cfg_file)).device_ips == {"ebaaaaaa": "10.0.0.1"}
+    monkeypatch.setenv("DEVICE_IPS", " ebbbbbbb = 10.0.0.2 ,, ebcccccc=10.0.0.3")
+    assert Config.load(str(cfg_file)).device_ips == {
+        "ebbbbbbb": "10.0.0.2", "ebcccccc": "10.0.0.3"}
+
+
+def test_bad_device_ips_are_skipped_not_fatal(caplog):
+    spec = "ebaaaaaa 10.0.0.1,eb1=10.0.0.1,ebbbbbbb=nope,ebcccccc=,ebdddddd=10.0.0.4"
+    assert parse_device_ips(spec) == {"ebdddddd": "10.0.0.4"}
+    assert len(caplog.records) == 4
+
+
+def test_pin_device_ip_by_prefix():
+    d = DeviceConfig("ebaaaaaa11", "", "k")
+    assert not pin_device_ip(d, {"ebbbbbbb": "10.0.0.2"}, ["ebaaaaaa11"])
+    assert d.ip == ""
+    assert pin_device_ip(d, {"ebaaaaaa": "10.0.0.1"}, ["ebaaaaaa11", "ebbbbbbb22"])
+    assert d.ip == "10.0.0.1"
+
+
+def test_ambiguous_prefix_is_skipped_but_full_id_works(caplog):
+    ids = ["ebaaaaaa11", "ebaaaaaa22"]
+    d = DeviceConfig(ids[0], "", "k")
+    assert not pin_device_ip(d, {"ebaaaaaa": "10.0.0.1"}, ids)
+    assert "several devices match" in caplog.text
+    assert pin_device_ip(d, {"ebaaaaaa": "10.0.0.1", ids[0]: "10.0.0.2"}, ids)
+    assert d.ip == "10.0.0.2"

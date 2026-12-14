@@ -10,12 +10,18 @@ also works and skips the cloud entirely.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+log = logging.getLogger("enbrighten2mqtt.config")
+
+MIN_ID_PREFIX = 8       # as much of a device id as the logs show
 
 
 @dataclass
@@ -56,6 +62,8 @@ class Config:
     log_level: str = "INFO"
     # Seconds between LAN rescans for moved or new devices; 0 turns them off.
     discovery_interval: int = 300
+    # Device id (or its first 8+ characters) -> the IP to reach it at.
+    device_ips: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str = "config.yaml") -> "Config":
@@ -70,6 +78,8 @@ class Config:
             log_level=os.environ.get("LOG_LEVEL", raw.get("log_level", "INFO")),
             discovery_interval=int(os.environ.get(
                 "DISCOVERY_INTERVAL", raw.get("discovery_interval", 300))),
+            device_ips=parse_device_ips(
+                os.environ.get("DEVICE_IPS") or raw.get("device_ips")),
         )
         # Only devices listed explicitly in config are loaded here; a cached
         # devices.json (and, failing that, an automatic login) is resolved at
@@ -79,14 +89,54 @@ class Config:
         return cfg
 
 
+def parse_device_ips(spec) -> dict[str, str]:
+    """Read pinned IPs: a mapping, or `id=ip` pairs in a list or comma-separated.
+
+    A bad entry is logged and skipped, so a typo doesn't stop the other lights.
+    """
+    if isinstance(spec, dict):
+        pairs = [(str(k), str(v)) for k, v in spec.items()]
+    else:
+        entries = spec if isinstance(spec, list) else str(spec or "").split(",")
+        pairs = [(i, ip) for i, _, ip in
+                 (str(e).partition("=") for e in entries if e and str(e).strip())]
+    out: dict[str, str] = {}
+    for dev_id, ip in pairs:
+        dev_id, ip = dev_id.strip(), ip.strip()
+        if len(dev_id) < MIN_ID_PREFIX:
+            log.warning("ignoring device IP entry %r: give at least the first %d "
+                        "characters of the device id, as id=ip",
+                        f"{dev_id}={ip}", MIN_ID_PREFIX)
+            continue
+        try:
+            out[dev_id] = str(ipaddress.IPv4Address(ip))
+        except ValueError:
+            log.warning("ignoring device IP entry %r: expected id=ip with an IPv4 "
+                        "address", f"{dev_id}={ip}")
+    return out
+
+
+def pin_device_ip(device: DeviceConfig, pins: dict[str, str], all_ids) -> bool:
+    """Set the device's IP if one is pinned for it. True if it was."""
+    for prefix, ip in pins.items():
+        if not device.dev_id.startswith(prefix):
+            continue
+        if prefix != device.dev_id and sum(i.startswith(prefix) for i in all_ids) > 1:
+            log.warning("ignoring the IP pinned for %s: several devices match; use "
+                        "the full id, such as %s", prefix, device.dev_id)
+            continue
+        device.ip = ip
+        return True
+    return False
+
+
 def devices_from_json(path: str) -> list[DeviceConfig]:
     """Load DeviceConfig entries from a devices.json written by `login`."""
     if not Path(path).exists():
         return []
     # Ignore any ip in devices.json: it comes from the cloud (the device's WAN
     # address) and is never a usable LAN target, so always leave it blank and
-    # let the bridge discover the LAN IP. Pin an IP via a `devices:` config entry
-    # instead if you must.
+    # let the bridge discover the LAN IP. Pin an IP with `device_ips` instead.
     return [
         DeviceConfig(
             dev_id=d["dev_id"], ip="", local_key=d["local_key"],

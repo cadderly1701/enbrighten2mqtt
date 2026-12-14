@@ -36,7 +36,7 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
-from ..config import Config, DeviceConfig, devices_from_json
+from ..config import Config, DeviceConfig, devices_from_json, pin_device_ip
 from ..codec import eternity as codec
 from ..codec.eternity import Color
 from ..controller import Controller
@@ -210,7 +210,9 @@ class DeviceWorker(threading.Thread):
             return True
         if not ip:
             log.warning("device %s not found on LAN (UDP broadcast); is the "
-                        "bridge on the same network?", self.dcfg.dev_id[:8])
+                        "bridge on the same network? If so, or if it can reach "
+                        "the light another way, set the light's IP in device_ips",
+                        self.dcfg.dev_id[:8])
             return False
         self.ctrl.info.ip = ip
         if ver and not self.ctrl.info.version:
@@ -616,6 +618,8 @@ class Bridge:
     # -- run ----------------------------------------------------------------
 
     def _start_worker(self, d: DeviceConfig) -> DeviceWorker:
+        if pin_device_ip(d, self.cfg.device_ips, [x.dev_id for x in self.cfg.devices]):
+            log.info("device %s pinned to %s", d.dev_id[:8], d.ip)
         w = DeviceWorker(d, self._publish_state, self._publish_online, self.scenes,
                          last_ip=self._addrs.get(d.dev_id, ""),
                          on_address=self._save_address)
@@ -651,7 +655,7 @@ class Bridge:
                 continue
             if w.pinned_ip and entry["ip"] != w.pinned_ip:
                 log.warning("device %s is configured at %s but answers at %s; "
-                            "update or remove its ip in config.yaml",
+                            "update or remove its pinned IP",
                             dev_id[:8], w.pinned_ip, entry["ip"])
             w.wake()
         now = time.time()
@@ -760,6 +764,11 @@ class Bridge:
     def start(self):
         for d in list(self.cfg.devices):
             self._start_worker(d)
+        for prefix in self.cfg.device_ips:
+            if not any(i.startswith(prefix) for i in self.workers):
+                log.warning("an IP is pinned for %s, but no known device has that "
+                            "id. If it's a new light, run `enbrighten2mqtt login` or "
+                            "set DEVICES_REFRESH=always, then restart", prefix)
         if self.cfg.discovery_interval > 0:
             threading.Thread(target=self._rescan_loop, daemon=True,
                              name="lan-rescan").start()
