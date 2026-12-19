@@ -11,7 +11,11 @@ dp106 layout (hex string):
     B0 = 0x00  -> the same, as found on a factory-fresh light (never sent by the app)
     B0 = other -> scene id; built-in presets have no color list, DIY scenes do
 
-dp104 = 12-char per-bulb mask ('1' on / '0' off).
+dp104 = per-bulb mask ('1' on / '0' off), one char per bulb: 12 on the landscape
+lights; the eave controller reports 144 whatever is plugged in.
+
+With Solid and several colors, bulb n shows colors[(n-1) % len(colors)]; the
+mask switches bulbs off without shifting that pattern.
 dp20  = power. dp26 = countdown seconds.
 """
 
@@ -200,6 +204,11 @@ def encode_mask(on_bulbs: list[bool]) -> str:
 
 def decode_mask(raw: str) -> list[bool]:
     return [c == "1" for c in raw]
+
+
+def tile_mask(pattern: str, length: int) -> str:
+    """Repeat a mask pattern such as `10` over a strand of `length` bulbs."""
+    return (pattern * (length // len(pattern) + 1))[:length]
 
 
 # ---- HA brightness (0..255) <-> device (0..1000) --------------------------

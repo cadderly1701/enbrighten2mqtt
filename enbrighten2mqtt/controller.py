@@ -187,10 +187,12 @@ class Controller:
         return True
 
     def _recall_look(self, look: dict, dps: dict):
+        # A holiday look's mask is a pattern; repeat it over the whole strand.
+        mask = codec.tile_mask(look["mask"], len(self.state.mask) or len(look["mask"]))
         dps[codec.DP_STATE] = look["dp106"]
-        dps[codec.DP_MASK] = look["mask"]
+        dps[codec.DP_MASK] = mask
         self._apply_light(look["dp106"])
-        self.state.mask = codec.decode_mask(look["mask"])
+        self.state.mask = codec.decode_mask(mask)
 
     def save_look(self, name: str):
         """Snapshot what the light is showing now as a recallable look."""

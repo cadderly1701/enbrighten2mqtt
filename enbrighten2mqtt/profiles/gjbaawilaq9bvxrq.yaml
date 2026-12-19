@@ -1,0 +1,15 @@
+# Enbrighten Eternity Eave Lights (VIBE, RGBWIC) - Tuya productId gjbaawilaq9bvxrq
+# Verified 2026-12-19 on a 72-bulb, 100 ft kit (6 segments of 12).
+product_id: gjbaawilaq9bvxrq
+protocol: 3.5
+category: dj
+bulbs: 144           # mask length the controller reports; set device_bulbs to what's plugged in
+dps:
+  switch: 20          # bool power
+  countdown: 26       # int seconds
+  reverse: 101        # bool reverse effect direction
+  unknown_102: 102    # int, 0; writing 1 had no visible effect
+  mask: 104           # 144-char per-bulb on/off, position n = bulb n from the controller
+  state: 106          # same packed format as wagmuetuwhn4lgr7
+state_format: "[mode][effect][speed:2][brightness:2](ncolors-1)#[WRGB...]"
+scale_max: 1000

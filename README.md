@@ -9,9 +9,10 @@ Modeled on [govee2mqtt](https://github.com/wez/govee2mqtt).
 > [!NOTE]
 > **Status:** verified on real hardware with one model, Enbrighten Eternity
 > Landscape Lights (`wagmuetuwhn4lgr7`, Tuya LAN protocol 3.5), run as a
-> container and controlled from Home Assistant. Other models, including the
-> eave lights, and the Home Assistant app's install steps are untested. See
-> [Supported devices](#supported-devices).
+> container and controlled from Home Assistant. The Eternity Eave Lights
+> (`gjbaawilaq9bvxrq`) use the same datapoints; their bulb mask and colour layout
+> were verified on real hardware. Other models and the Home Assistant app's
+> install steps are untested. See [Supported devices](#supported-devices).
 
 ## Features
 
@@ -19,7 +20,9 @@ Modeled on [govee2mqtt](https://github.com/wez/govee2mqtt).
   temperature (2200–6000K)
 - **Effects:** all 21, with adjustable speed and direction
 - **Scenes:** all 58 built-in presets, plus DIY and edited scenes from the app
-- **Colour sequences:** 1–6 colours
+- **Holiday looks:** a static and a gently animated look for each major holiday,
+  several for Halloween
+- **Colour sequences:** 1–6 colours, laid out bulb by bulb on Solid
 - **Individual bulbs:** on/off for every bulb on the strand (12 on the standard kit;
   longer or cut strands get one switch per bulb the controller reports)
 - **Extras:** auto-off timer and saved presets
@@ -268,6 +271,7 @@ take priority. The Home Assistant app has the same settings as options.
 | `DEVICES_FILE` | `enbrighten.devices_file` | – | Path to the key cache |
 | `DISCOVERY_INTERVAL` | `discovery_interval` | `discovery_interval` | Seconds between LAN rescans (default `300`). `0` turns them off |
 | `DEVICE_IPS` | `device_ips` | `device_ips` | Fixed IPs for lights discovery can't find. See [Setting a light's IP](#setting-a-lights-ip) |
+| `DEVICE_BULBS` | `device_bulbs` | `device_bulbs` | Bulbs plugged in, as `id=count`, for controllers that report a longer strand than you have. The eave lights report 144 whatever is connected |
 | `LOG_LEVEL` | `log_level` | `log_level` | `INFO`, `DEBUG` and so on |
 
 To skip the cloud entirely, see [Without the cloud](#without-the-cloud).
@@ -341,11 +345,12 @@ Some settings have no visible effect, as in the app:
 
 ## Scenes
 
-The lights can't list their scenes, so the bridge gets them from four places:
+The lights can't list their scenes, so the bridge gets them from five places:
 
 | Source | Where it comes from | Keeping it up to date |
 |---|---|---|
 | **Built-in** | The 58 presets from the app's Celebration, Every Day and Game Day tabs | Included with the bridge |
+| **Holiday looks** | Colour patterns and gentle animations in [`holidays.py`](enbrighten2mqtt/holidays.py), named like `halloween_candy_corn` | Included with the bridge. They're recalled like saved presets and don't appear in the app |
 | **DIY and edited** | The app's cloud storage, read when the bridge logs in | New DIY scenes are looked up automatically (see below). For edits, run an [import](#command-line), then restart |
 | **Learned** | Any unknown scene the light reports, saved with a name like `scene_2a` | Automatic. Takes the app's name once the bridge finds it, or [rename it](#mqtt-topics) yourself |
 | **Saved presets** | Saved from Home Assistant with Save preset | Stored on the bridge only, so they don't appear in the app |
@@ -418,6 +423,11 @@ In a container, prefix them with `docker exec -it enbrighten2mqtt` (or
 **Tested:** Enbrighten Eternity Landscape Lights, product ID `wagmuetuwhn4lgr7`,
 Tuya LAN protocol 3.5.
 
+**Same protocol, verified by hand:** Enbrighten Eternity Eave Lights (VIBE,
+72 bulbs, 100 ft), product ID `gjbaawilaq9bvxrq`, protocol 3.5. The controller
+reports a 144-bulb mask whatever is plugged in, so set `device_bulbs` to the
+number you have. Mask position *n* is bulb *n*, counted from the controller.
+
 Other lights may partly work:
 
 - **Works with any device on your account:** login, key retrieval, LAN discovery,
@@ -432,8 +442,11 @@ another, see [Adding support for a new device](docs/adding-devices.md).
 
 ## Limitations
 
-- **Per-bulb colour isn't possible.** The protocol has per-bulb on/off and a
-  sequence of 1–6 colours, and the app offers nothing finer.
+- **Per-bulb colour is limited to repeating patterns.** On Solid, bulb *n* shows
+  colour *n* of the sequence, repeating, so any pattern of up to 6 colours works,
+  and the per-bulb mask turns bulbs off without shifting it. An arbitrary colour
+  for every bulb isn't possible: the firmware rejects more than 6 colours, and
+  Blocking uses fixed blocks of 4 bulbs.
 - **Schedules aren't exposed.** They're Tuya cloud timers rather than device
   settings. Use Home Assistant automations instead.
 - **DIY scenes can't be created in the app from Home Assistant.** Saved presets are

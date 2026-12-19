@@ -103,3 +103,21 @@ def test_ambiguous_prefix_is_skipped_but_full_id_works(caplog):
     assert "several devices match" in caplog.text
     assert pin_device_ip(d, {"ebaaaaaa": "10.0.0.1", ids[0]: "10.0.0.2"}, ids)
     assert d.ip == "10.0.0.2"
+
+
+def test_device_bulbs_from_env_or_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("DEVICE_BULBS", raising=False)
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text("mqtt: {}\n")
+    assert Config.load(str(cfg_file)).device_bulbs == {}
+    cfg_file.write_text("device_bulbs:\n  ebaaaaaa: 72\n")
+    assert Config.load(str(cfg_file)).device_bulbs == {"ebaaaaaa": 72}
+    monkeypatch.setenv("DEVICE_BULBS", "ebbbbbbb=36, ebcccccc = 24")
+    assert Config.load(str(cfg_file)).device_bulbs == {"ebbbbbbb": 36, "ebcccccc": 24}
+
+
+def test_bad_device_bulbs_are_skipped_not_fatal(caplog):
+    from enbrighten2mqtt.config import parse_device_bulbs
+    spec = "eb1=72,ebaaaaaa=lots,ebbbbbbb=0,ebcccccc=72"
+    assert parse_device_bulbs(spec) == {"ebcccccc": 72}
+    assert len(caplog.records) == 3

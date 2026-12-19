@@ -523,3 +523,39 @@ def test_pinned_ip_skips_discovery_and_is_kept(bridge, monkeypatch):
     w = bridge.workers["ebaaaaaa11"]
     assert w._ensure_ip()
     assert (w.ctrl.info.ip, w.pinned_ip) == ("10.0.30.5", "10.0.30.5")
+
+
+# -- eave lights: configured bulb count ----------------------------------------
+
+def test_eave_lights_model_name(bridge):
+    eave = DeviceConfig(dev_id="deveave", ip="", local_key="k", name="Eave",
+                        product_id="gjbaawilaq9bvxrq")
+    assert bridge._device_block(eave)["model"] == "Eternity Eave Lights"
+
+
+def test_configured_bulb_count_caps_a_longer_mask(bridge):
+    bridge.cfg.device_bulbs = {"devabc": 72}
+    ctrl = bridge.workers["devabc"].ctrl
+    ctrl.state.mask = [True] * 144                  # controller sized for 144
+    assert bulb_switches(bridge) == list(range(1, 73))
+    bridge._route("home/lights/devabc/set/bulb/72", "OFF")
+    with pytest.raises(ValueError):
+        bridge._route("home/lights/devabc/set/bulb/73", "ON")
+
+
+def test_configured_bulb_count_used_before_the_light_reports(bridge):
+    bridge.cfg.device_bulbs = {"devab": 72}         # a short prefix is too short
+    assert len(bulb_switches(bridge)) == 12
+    bridge.cfg.device_bulbs = {"devabc": 72}
+    bridge.workers.clear()
+    assert bulb_switches(bridge) == list(range(1, 73))
+
+
+def test_configured_bulb_count_isnt_reannounced_on_every_state(bridge):
+    bridge.cfg.device_bulbs = {"devabc": 72}
+    ctrl = bridge.workers["devabc"].ctrl
+    ctrl.state.mask = [True] * 144
+    bridge._publish_discovery(DEV)
+    bridge.client.published.clear()
+    bridge._publish_state(DEV, ctrl.state)
+    assert not [t for t in bridge.client.published if t.startswith("homeassistant/")]

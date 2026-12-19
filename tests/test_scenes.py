@@ -152,3 +152,39 @@ def test_mistakenly_learned_color_state_is_dropped(tmp_path):
                                         "scene_2a": "2a07012c03e8"}}))
     names = SceneStore(str(p)).scene_names()
     assert "scene_00" not in names and "scene_2a" in names
+
+
+# -- built-in holiday looks ----------------------------------------------------
+
+def test_holiday_looks_are_offered_and_recallable():
+    from enbrighten2mqtt.holidays import HOLIDAY_LOOKS
+    store = SceneStore()
+    names = store.scene_names()
+    name, look = next(iter(HOLIDAY_LOOKS.items()))
+    assert name in names
+    assert names.index("rainbow") < names.index(name)     # after the built-in scenes
+    assert store.look(name) == {"dp106": look["dp106"], "mask": look["mask"]}
+    assert store.look_matching(look["dp106"]) == name
+
+
+def test_saved_look_wins_over_holiday_with_same_state():
+    from enbrighten2mqtt.holidays import HOLIDAY_LOOKS
+    store = SceneStore()
+    look = next(iter(HOLIDAY_LOOKS.values()))
+    store.save_look("Mine", look["dp106"], "1" * 12)
+    assert store.look_matching(look["dp106"]) == "Mine"
+
+
+def test_holiday_looks_cant_be_overwritten_renamed_or_deleted():
+    from enbrighten2mqtt.holidays import HOLIDAY_LOOKS
+    store = SceneStore()
+    name = next(iter(HOLIDAY_LOOKS))
+    with pytest.raises(ValueError):
+        store.save_look(name, "ff00006403e80#00ff0000", "1" * 12)
+    with pytest.raises(ValueError):
+        store.rename(name, "Something else")
+    with pytest.raises(ValueError):
+        store.delete(name)
+    store.scene_for("2a07012c03e8")
+    with pytest.raises(ValueError):
+        store.rename("scene_2a", name)

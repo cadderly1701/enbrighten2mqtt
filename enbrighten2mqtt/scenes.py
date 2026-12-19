@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 
 from .codec import eternity as codec
+from .holidays import HOLIDAY_LOOKS
 
 log = logging.getLogger("enbrighten2mqtt.scenes")
 
@@ -68,10 +69,10 @@ class SceneStore:
     # -- names --------------------------------------------------------------
 
     def scene_names(self) -> list[str]:
-        """Built-in scenes, then learned scenes, then saved looks."""
+        """Built-in scenes, holiday looks, learned scenes, then saved looks."""
         with self._lock:
             return list(dict.fromkeys(
-                [*codec.SCENE_PAYLOADS, *self._scenes, *self._looks]))
+                [*codec.SCENE_PAYLOADS, *HOLIDAY_LOOKS, *self._scenes, *self._looks]))
 
     def effect_names(self) -> list[str]:
         with self._lock:
@@ -108,14 +109,22 @@ class SceneStore:
             return None
 
     def look(self, name: str) -> dict | None:
+        """A saved look or a holiday look: {"dp106", "mask"}. A holiday look's
+        mask is a pattern, to be repeated over the strand."""
         with self._lock:
-            return self._looks.get(name)
+            if name in self._looks:
+                return self._looks[name]
+            holiday = HOLIDAY_LOOKS.get(name)
+            return {"dp106": holiday["dp106"], "mask": holiday["mask"]} if holiday else None
 
     def look_matching(self, dp106: str) -> str | None:
-        """The saved look showing this exact state, if any."""
+        """The saved look (else the holiday look) showing this exact state, if any."""
         with self._lock:
-            return next((n for n, v in self._looks.items()
-                         if v["dp106"] == dp106), None)
+            for table in (self._looks, HOLIDAY_LOOKS):
+                for name, look in table.items():
+                    if look["dp106"] == dp106:
+                        return name
+            return None
 
     # -- learning -----------------------------------------------------------
 
@@ -179,7 +188,8 @@ class SceneStore:
                 log.info("scene %s is %r in the app", name, app_names[scene_id])
 
     def save_look(self, name: str, dp106: str, mask: str) -> None:
-        if not name or name in codec.SCENE_PAYLOADS or name in self._scenes:
+        if (not name or name in codec.SCENE_PAYLOADS or name in HOLIDAY_LOOKS
+                or name in self._scenes):
             raise ValueError(f"can't save a look as {name!r}")
         with self._lock:
             self._looks[name] = {"dp106": dp106, "mask": mask}

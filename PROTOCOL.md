@@ -96,3 +96,22 @@ panel code, and the device accepts and holds the resulting dp106.
 - The panel also knows `reverse_direction`'s siblings `lamp_number`,
   `lamp_number_user` and `music_sync_mode`, and the schema lists dp28
   `control_data`. None of them appear in this device's status.
+
+## Eternity Eave Lights (`gjbaawilaq9bvxrq`)
+
+Same DPs and dp106 format, plus dp102 (int, reported `0`; writing `1` changed
+nothing visible). Verified on a 72-bulb, 100 ft kit by writing DPs and watching
+the lights:
+
+| Sent | Seen | Meaning |
+|---|---|---|
+| dp104 `1`×72 + `0`×72 | all 72 bulbs on | the mask is 144 long whatever is plugged in |
+| dp104 `1`×12 + `0`×132 | first 12 bulbs only | one character per bulb |
+| dp104 `1` + `0`×143 | the bulb nearest the controller | position 1 is at the controller |
+| Blocking, 6 colours | `rrrrggggbbbb` on bulbs 1–12 | Blocking uses fixed 4-bulb blocks |
+| Blocking, 2 colours | `rrrrbbbbrrrr` | the block size doesn't depend on the colour count |
+| 12 colours (count digit `b`) | write ignored, state unchanged | at most 6 colours |
+| Solid, 2 colours | `rbrbrbrbrbrb` | Solid lays the colours out bulb by bulb |
+| Solid, 2 colours, bulb 2 masked | `r_rbrbrbrbrb` | colours follow position; the mask doesn't shift them |
+
+So on Solid, bulb *n* shows `colors[(n-1) % len(colors)]`.

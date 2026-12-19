@@ -93,3 +93,15 @@ def test_addon_device_ips_option(monkeypatch, tmp_path):
         monkeypatch.setenv(var, "")     # restored after the test
     assert hassio.apply_addon_options()
     assert hassio.os.environ["DEVICE_IPS"] == "ebaaaaaa=10.0.0.1,ebbbbbbb=10.0.0.2"
+
+
+def test_addon_device_bulbs_option(monkeypatch, tmp_path):
+    opts = tmp_path / "options.json"
+    opts.write_text(json.dumps({"device_bulbs": ["ebaaaaaa=72", ""]}))
+    monkeypatch.setattr(hassio, "OPTIONS_PATH", str(opts))
+    monkeypatch.setattr(hassio, "_OEM_CANDIDATES", ())
+    monkeypatch.setattr(hassio, "_mqtt_from_supervisor", lambda: None)
+    for var in ("DEVICE_BULBS", "DEVICES_FILE"):
+        monkeypatch.setenv(var, "")     # restored after the test
+    assert hassio.apply_addon_options()
+    assert hassio.os.environ["DEVICE_BULBS"] == "ebaaaaaa=72"

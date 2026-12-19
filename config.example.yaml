@@ -32,6 +32,13 @@ discovery_interval: 300
 # device_ips:
 #   ebxxxxxx: 192.0.2.10
 
+# Bulbs actually plugged in, for controllers that report a longer strand than
+# you have: the eave lights report 144 whatever is connected. Sets how many
+# bulb switches Home Assistant gets.
+# (env: DEVICE_BULBS=ebxxxxxx=72)
+# device_bulbs:
+#   ebxxxxxx: 72
+
 # Instead of (or in addition to) the account login above, you can pin devices
 # explicitly and skip the cloud entirely:
 # devices:

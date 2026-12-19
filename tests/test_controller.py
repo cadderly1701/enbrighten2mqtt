@@ -222,3 +222,15 @@ def test_factory_state_is_color_not_a_scene():
     assert not [n for n in c.scenes.scene_names() if n == "scene_00"]
     c.set_effect("flame")
     assert c.dev.dps[106] == "ff09004303e80#ff000000"
+
+
+def test_holiday_look_tiles_its_mask_to_the_strand():
+    from enbrighten2mqtt.holidays import HOLIDAY_LOOKS
+    c = make_ctrl()
+    c.state.mask = [True] * 144                 # as the eave controller reports
+    name, look = next((n, l) for n, l in HOLIDAY_LOOKS.items() if l["mask"] != "1")
+    c.set_effect(name)
+    assert c.dev.dps[106] == look["dp106"]
+    want = (look["mask"] * 144)[:144]
+    assert c.dev.dps[104] == want
+    assert len(c.state.mask) == 144

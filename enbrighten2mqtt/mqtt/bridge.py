@@ -36,7 +36,8 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 
-from ..config import Config, DeviceConfig, devices_from_json, pin_device_ip
+from ..config import (Config, DeviceConfig, bulb_count_for, devices_from_json,
+                      pin_device_ip)
 from ..codec import eternity as codec
 from ..codec.eternity import Color
 from ..controller import Controller
@@ -46,7 +47,8 @@ from ..scenes import SceneStore, custom_modes
 
 log = logging.getLogger("enbrighten2mqtt.bridge")
 
-MODEL_NAMES = {"wagmuetuwhn4lgr7": "Eternity Landscape Lights"}
+MODEL_NAMES = {"wagmuetuwhn4lgr7": "Eternity Landscape Lights",
+               "gjbaawilaq9bvxrq": "Eternity Eave Lights"}
 
 _HEX_COLOR = "#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?"
 COLORS_PATTERN = rf"^{_HEX_COLOR}(?:, *{_HEX_COLOR}){{0,5}}$"
@@ -340,7 +342,7 @@ class Bridge:
         elif leaf == "set/advanced":
             self._handle_advanced(worker, json.loads(payload or "{}"))
         else:
-            self._handle_entity(worker, leaf.removeprefix("set/"), payload)
+            self._handle_entity(worker, leaf.removeprefix("set/"), payload, dev_id)
 
     # -- command handling ---------------------------------------------------
 
@@ -382,7 +384,8 @@ class Bridge:
         if "delete_scene" in p:
             self.scenes.delete(p["delete_scene"])
 
-    def _handle_entity(self, worker: DeviceWorker, leaf: str, payload: str):
+    def _handle_entity(self, worker: DeviceWorker, leaf: str, payload: str,
+                       dev_id: str = ""):
         """Plain-payload command topics behind the helper entities."""
         c = worker.ctrl
         if leaf == "speed":
@@ -406,7 +409,7 @@ class Bridge:
             worker.submit(lambda: c.apply(countdown=round(minutes * 60)))
         elif leaf.startswith("bulb/"):
             n = int(leaf.removeprefix("bulb/"))
-            if not 1 <= n <= len(c.state.mask):
+            if not 1 <= n <= min(len(c.state.mask), self._bulb_count(dev_id)):
                 raise ValueError(f"no bulb {n}")
             on = payload == "ON"
 
@@ -455,9 +458,10 @@ class Bridge:
 
     def _publish_state(self, dcfg: DeviceConfig, state):
         announced = self._bulb_counts.get(dcfg.dev_id)
-        if announced is not None and announced != len(state.mask) and state.mask:
+        count = self._bulb_count(dcfg.dev_id)
+        if announced is not None and announced != count and state.mask:
             log.info("device %s has %d bulbs; updating its bulb switches",
-                     dcfg.dev_id[:8], len(state.mask))
+                     dcfg.dev_id[:8], count)
             self._publish_discovery(dcfg)
         ls = state.light
         first = (ls.colors or [Color(w=255)])[0]
@@ -616,10 +620,15 @@ class Bridge:
         return out
 
     def _bulb_count(self, dev_id: str) -> int:
-        """Bulbs on the strand, from the mask the light reports (dp104 has one
-        character per bulb); the 12-bulb default until the light has reported."""
+        """Bulbs on the strand: the configured count (device_bulbs) if set, as
+        some controllers report a longer mask than the strand; otherwise the
+        mask the light reports (dp104 has one character per bulb); the 12-bulb
+        default until the light has reported."""
         w = self.workers.get(dev_id)
         mask = w.ctrl.state.mask if w else None
+        configured = bulb_count_for(dev_id, self.cfg.device_bulbs)
+        if configured:
+            return min(configured, len(mask)) if mask else configured
         return len(mask) if mask else codec.NUM_BULBS
 
     def _publish_discovery(self, d: DeviceConfig):

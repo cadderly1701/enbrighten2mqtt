@@ -64,6 +64,9 @@ class Config:
     discovery_interval: int = 300
     # Device id (or its first 8+ characters) -> the IP to reach it at.
     device_ips: dict[str, str] = field(default_factory=dict)
+    # Device id (or its first 8+ characters) -> bulbs actually plugged in, for
+    # controllers whose mask is longer than the strand (the eave lights report 144).
+    device_bulbs: dict[str, int] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str = "config.yaml") -> "Config":
@@ -80,6 +83,8 @@ class Config:
                 "DISCOVERY_INTERVAL", raw.get("discovery_interval", 300))),
             device_ips=parse_device_ips(
                 os.environ.get("DEVICE_IPS") or raw.get("device_ips")),
+            device_bulbs=parse_device_bulbs(
+                os.environ.get("DEVICE_BULBS") or raw.get("device_bulbs")),
         )
         # Only devices listed explicitly in config are loaded here; a cached
         # devices.json (and, failing that, an automatic login) is resolved at
@@ -114,6 +119,41 @@ def parse_device_ips(spec) -> dict[str, str]:
             log.warning("ignoring device IP entry %r: expected id=ip with an IPv4 "
                         "address", f"{dev_id}={ip}")
     return out
+
+
+def parse_device_bulbs(spec) -> dict[str, int]:
+    """Read bulb counts: a mapping, or `id=count` pairs in a list or comma-separated.
+
+    A bad entry is logged and skipped, so a typo doesn't stop the other lights.
+    """
+    if isinstance(spec, dict):
+        pairs = [(str(k), str(v)) for k, v in spec.items()]
+    else:
+        entries = spec if isinstance(spec, list) else str(spec or "").split(",")
+        pairs = [(i, n) for i, _, n in
+                 (str(e).partition("=") for e in entries if e and str(e).strip())]
+    out: dict[str, int] = {}
+    for dev_id, count in pairs:
+        dev_id, count = dev_id.strip(), count.strip()
+        if len(dev_id) < MIN_ID_PREFIX:
+            log.warning("ignoring bulb count entry %r: give at least the first %d "
+                        "characters of the device id, as id=count",
+                        f"{dev_id}={count}", MIN_ID_PREFIX)
+            continue
+        if not count.isdigit() or int(count) < 1:
+            log.warning("ignoring bulb count entry %r: expected id=count with a "
+                        "whole number of bulbs", f"{dev_id}={count}")
+            continue
+        out[dev_id] = int(count)
+    return out
+
+
+def bulb_count_for(dev_id: str, counts: dict[str, int]) -> int | None:
+    """The configured bulb count for a device, by full id or an 8+ character prefix."""
+    for prefix, count in counts.items():
+        if prefix == dev_id or (len(prefix) >= MIN_ID_PREFIX and dev_id.startswith(prefix)):
+            return count
+    return None
 
 
 def pin_device_ip(device: DeviceConfig, pins: dict[str, str], all_ids) -> bool:

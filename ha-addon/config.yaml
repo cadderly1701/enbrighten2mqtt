@@ -27,6 +27,7 @@ options:
   device_refresh: if_missing
   discovery_interval: 300  # seconds between LAN rescans; 0 turns them off
   device_ips: []           # lights discovery can't find, as id=ip (first 8+ characters of the id)
+  device_bulbs: []         # bulbs plugged in, as id=count, where the controller reports more (eave lights)
   log_level: info
   mqtt_host: ""            # leave blank to use the Home Assistant MQTT service
   mqtt_port: 1883
@@ -38,6 +39,8 @@ schema:
   device_refresh: list(if_missing|always|never)
   discovery_interval: int(0,)?
   device_ips:
+    - str
+  device_bulbs:
     - str
   log_level: list(debug|info|warning|error)
   mqtt_host: str?
